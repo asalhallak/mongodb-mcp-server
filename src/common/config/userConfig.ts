@@ -17,6 +17,8 @@ import { TRANSPORT_PAYLOAD_LIMITS } from "../../transports/constants.js";
 
 export const configRegistry = z.registry<ConfigFieldMeta>();
 
+export const CONNECTION_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 const ServerConfigSchema = z.object({
     apiBaseUrl: z
         .string()
@@ -44,6 +46,18 @@ const ServerConfigSchema = z.object({
             "MongoDB connection string for direct database connections. Optional, if not set, you'll need to call the connect tool before interacting with MongoDB data."
         )
         .register(configRegistry, { isSecret: true, overrideBehavior: "not-allowed" }),
+    connectionStrings: z
+        .object({})
+        .catchall(z.string().min(1, "Connection string cannot be empty"))
+        .default({})
+        .describe("A JSON object mapping connection names to MongoDB connection strings.")
+        .register(configRegistry, { isSecret: true, overrideBehavior: "not-allowed" }),
+    defaultConnectionName: z
+        .string()
+        .refine((name) => name === "" || CONNECTION_NAME_PATTERN.test(name), "Invalid connection name")
+        .optional()
+        .describe("The named connection to activate when the server starts.")
+        .register(configRegistry, { overrideBehavior: "not-allowed" }),
     loggers: z
         .preprocess(
             (val: string | string[] | undefined) => commaSeparatedToArray(val),
@@ -316,5 +330,30 @@ export const UserConfigSchema = z.object({
 });
 
 export type UserConfig = z.infer<typeof UserConfigSchema>;
+
+export function validateConnectionConfig(config: UserConfig): string | undefined {
+    const connectionStrings = config.connectionStrings ?? {};
+    const invalidName = Object.keys(connectionStrings).find((name) => !CONNECTION_NAME_PATTERN.test(name));
+    if (invalidName) {
+        return `connectionStrings.${invalidName} - Invalid connection name.`;
+    }
+
+    if (config.connectionString && connectionStrings.default) {
+        return 'connectionStrings.default - The reserved connection name "default" cannot be used with connectionString.';
+    }
+
+    if (Object.keys(connectionStrings).length > 0 && !config.connectionString && !config.defaultConnectionName) {
+        return "defaultConnectionName - defaultConnectionName is required when connectionStrings are configured without connectionString.";
+    }
+
+    if (config.defaultConnectionName) {
+        const referencesLegacyDefault = config.defaultConnectionName === "default" && !!config.connectionString;
+        if (!referencesLegacyDefault && !connectionStrings[config.defaultConnectionName]) {
+            return "defaultConnectionName - defaultConnectionName must reference a configured connection.";
+        }
+    }
+
+    return undefined;
+}
 
 export const ALL_CONFIG_KEYS = Object.keys(UserConfigSchema.shape) as (keyof UserConfig)[];

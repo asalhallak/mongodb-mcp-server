@@ -44,7 +44,10 @@ describe("PauseResumeClusterTool", () => {
             logger: mockLogger,
             apiClient: mockApiClient as unknown as ApiClient,
             connectedAtlasCluster: connectedCluster,
-            disconnect: mockDisconnect as unknown as () => Promise<void>,
+            currentConnectionName: connectedCluster ? "atlas-test" : undefined,
+            connectionManager: {
+                disconnectConnection: mockDisconnect,
+            } as unknown as Session["connectionManager"],
             keychain: { allSecrets: [] } as unknown as Keychain,
         };
 

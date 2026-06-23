@@ -21,13 +21,19 @@ describeWithMongoDB(
         validateToolMetadata(
             integration,
             "switch-connection",
-            "Switch to a different MongoDB connection. If the user has configured a connection string or has previously called the connect tool, a connection is already established and there's no need to call this tool unless the user has explicitly requested to switch to a new instance.",
+            "Switch the active MongoDB connection by name. A legacy connection string may instead be supplied to replace the default connection.",
             "connect",
             [
                 {
                     name: "connectionString",
                     description:
                         "MongoDB connection string to switch to (in the mongodb:// or mongodb+srv:// format). If a connection string is not provided, the connection string from the config will be used.",
+                    type: "string",
+                    required: false,
+                },
+                {
+                    name: "connectionName",
+                    description: "Name of a configured or previously connected MongoDB connection to activate",
                     type: "string",
                     required: false,
                 },
@@ -44,10 +50,10 @@ describeWithMongoDB(
             });
         });
 
-        it("doesn't have the connect tool registered", async () => {
+        it("keeps the connect tool registered so another named connection can be added", async () => {
             const { tools } = await integration.mcpClient().listTools();
             const tool = tools.find((tool) => tool.name === "connect");
-            expect(tool).toBeUndefined();
+            expect(tool).toBeDefined();
         });
 
         it("defaults to the connection string from config", async () => {
@@ -160,7 +166,7 @@ describeWithMongoDB("Connect tool", (integration) => {
     validateToolMetadata(
         integration,
         "connect",
-        "Connect to a MongoDB instance. The config resource captures if the server is already connected to a MongoDB cluster. If the user has configured a connection string or has previously called the connect tool, a connection is already established and there's no need to call this tool unless the user has explicitly requested to switch to a new MongoDB cluster.",
+        "Connect to a MongoDB instance and make it active. Provide a connectionName to keep it as a named connection; otherwise the legacy default connection is used.",
         "connect",
         [
             {
@@ -169,15 +175,21 @@ describeWithMongoDB("Connect tool", (integration) => {
                 type: "string",
                 required: true,
             },
+            {
+                name: "connectionName",
+                description: "Optional name used to retain and later select this connection",
+                type: "string",
+                required: false,
+            },
         ]
     );
 
     validateThrowsForInvalidArguments(integration, "connect", [{}, { connectionString: 123 }]);
 
-    it("doesn't have the switch-connection tool registered", async () => {
+    it("has the switch-connection tool registered", async () => {
         const { tools } = await integration.mcpClient().listTools();
         const tool = tools.find((tool) => tool.name === "switch-connection");
-        expect(tool).toBeUndefined();
+        expect(tool).toBeDefined();
     });
 
     describe("with connection string", () => {
@@ -190,6 +202,32 @@ describeWithMongoDB("Connect tool", (integration) => {
             });
             const content = getResponseContent(response.content);
             expect(content).toContain("Successfully connected");
+        });
+
+        it("retains and switches named connections", async () => {
+            await integration.mcpClient().callTool({
+                name: "connect",
+                arguments: { connectionString: integration.connectionString(), connectionName: "first" },
+            });
+            await integration.mcpClient().callTool({
+                name: "connect",
+                arguments: {
+                    connectionString: `${integration.connectionString()}?appName=second`,
+                    connectionName: "second",
+                },
+            });
+
+            const listed = await integration.mcpClient().callTool({ name: "list-connections" });
+            const content = getResponseContent(listed.content);
+            expect(content).toContain('"name":"first"');
+            expect(content).toContain('"name":"second"');
+            expect(content).not.toContain(integration.connectionString());
+
+            const switched = await integration.mcpClient().callTool({
+                name: "switch-connection",
+                arguments: { connectionName: "first" },
+            });
+            expect(getResponseContent(switched.content)).toContain("'first'");
         });
     });
 

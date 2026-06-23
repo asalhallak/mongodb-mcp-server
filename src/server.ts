@@ -18,6 +18,7 @@ import {
 import type { AnyToolBase, ToolCategory, ToolClass } from "./tools/tool.js";
 export type { ToolCategory } from "./tools/tool.js";
 import { validateConnectionString } from "./helpers/connectionOptions.js";
+import { validateConnectionConfig } from "./common/config/userConfig.js";
 import { packageInfo } from "./common/packageInfo.js";
 import { type ConnectionErrorHandler } from "./common/connectionErrorHandler.js";
 import type { Elicitation } from "./elicitation.js";
@@ -340,10 +341,19 @@ export class Server<
     }
 
     private async validateConfig(): Promise<void> {
-        // Validate connection string
-        if (this.userConfig.connectionString) {
+        const connectionConfigError = validateConnectionConfig(this.userConfig);
+        if (connectionConfigError) {
+            throw new Error(`Invalid connection configuration: ${connectionConfigError}`);
+        }
+
+        // Validate connection strings
+        const configuredConnectionStrings = [
+            ...(this.userConfig.connectionString ? [this.userConfig.connectionString] : []),
+            ...Object.values(this.userConfig.connectionStrings ?? {}),
+        ];
+        for (const connectionString of configuredConnectionStrings) {
             try {
-                validateConnectionString(this.userConfig.connectionString, false);
+                validateConnectionString(connectionString, false);
             } catch (error) {
                 throw new Error(
                     "Connection string validation failed with error: " +
@@ -379,7 +389,10 @@ export class Server<
 
                 await this.session.apiClient.validateAuthConfig();
             } catch (error) {
-                if (this.userConfig.connectionString === undefined) {
+                if (
+                    this.userConfig.connectionString === undefined &&
+                    Object.keys(this.userConfig.connectionStrings ?? {}).length === 0
+                ) {
                     throw new Error(
                         `Failed to connect to MongoDB Atlas instance using the credentials from the config: ${error instanceof Error ? error.message : String(error)}`,
                         { cause: error }
@@ -396,12 +409,12 @@ export class Server<
     }
 
     private async connectToConfigConnectionString(): Promise<void> {
-        if (this.userConfig.connectionString) {
+        if (this.userConfig.connectionString || this.userConfig.defaultConnectionName) {
             try {
                 this.session.logger.info({
                     id: LogId.mongodbConnectTry,
                     context: "server",
-                    message: `Detected a MongoDB connection string in the configuration, trying to connect...`,
+                    message: `Detected a default MongoDB connection in the configuration, trying to connect...`,
                 });
                 await this.session.connectToConfiguredConnection();
             } catch (error) {

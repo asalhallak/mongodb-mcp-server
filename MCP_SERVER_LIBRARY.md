@@ -845,6 +845,20 @@ const customConfig = UserConfigSchema.parse({
 });
 ```
 
+Named connections can also be configured per session. The default connection is opened at startup and the remaining definitions are lazy:
+
+```typescript
+const config = UserConfigSchema.parse({
+  connectionStrings: {
+    production: process.env.MONGODB_PRODUCTION_URI!,
+    staging: process.env.MONGODB_STAGING_URI!,
+  },
+  defaultConnectionName: "production",
+});
+```
+
+MongoDB tools continue to use the active connection. Use the connection management tools or `session.connectionManager.activateConnection(name)` to change it; `listConnections()` exposes only safe metadata.
+
 This approach ensures you get all the default values without having to specify every configuration key manually.
 
 ### parseUserConfig

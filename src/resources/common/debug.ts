@@ -58,7 +58,14 @@ export class DebugResource extends ReactiveResource<
     }
 
     async toOutput(): Promise<string> {
-        let result = "";
+        const connectionName = this.session.currentConnectionName;
+        const connectionCount = this.session.connectionManager.listConnections().length;
+        let result = `The session has ${connectionCount} registered MongoDB connection${connectionCount === 1 ? "" : "s"}.`;
+        if (connectionName) {
+            result += ` The active connection is "${connectionName}".\n`;
+        } else {
+            result += " There is no active connection.\n";
+        }
 
         switch (this.current.tag) {
             case "connected": {

@@ -267,10 +267,10 @@ export class ConnectDeploymentTool extends AtlasLocalToolBase {
 
 // @public (undocumented)
 export class ConnectTool extends MongoDBToolBase {
-    constructor(params: ToolConstructorParams);
     // (undocumented)
     argsShape: {
         connectionString: z.ZodString;
+        connectionName: z.ZodOptional<z.ZodString>;
     };
     // (undocumented)
     description: string;
@@ -682,6 +682,22 @@ export class DeleteManyTool extends MongoDBToolBase {
         collection: z.ZodString;
         deletedCount: z.ZodNumber;
     };
+    // (undocumented)
+    static toolName: string;
+}
+
+// @public (undocumented)
+export class DisconnectConnectionTool extends MongoDBToolBase {
+    // (undocumented)
+    argsShape: {
+        connectionName: z.ZodOptional<z.ZodString>;
+    };
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    protected execute(input: ToolArgs<typeof DisconnectConnectionTool.argsShape>): Promise<CallToolResult>;
+    // (undocumented)
+    static operationType: OperationType;
     // (undocumented)
     static toolName: string;
 }
@@ -1106,6 +1122,20 @@ export class ListCollectionsTool extends MongoDBToolBase {
 }
 
 // @public (undocumented)
+export class ListConnectionsTool extends MongoDBToolBase {
+    // (undocumented)
+    argsShape: {};
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    protected execute(): Promise<CallToolResult>;
+    // (undocumented)
+    static operationType: OperationType;
+    // (undocumented)
+    static toolName: string;
+}
+
+// @public (undocumented)
 export type ListDatabasesOutput = z.infer<z.ZodObject<typeof ListDatabasesOutputSchema>>;
 
 // @public (undocumented)
@@ -1332,6 +1362,22 @@ export class PauseResumeClusterTool extends AtlasToolBase {
 }
 
 // @public (undocumented)
+export class RemoveConnectionTool extends MongoDBToolBase {
+    // (undocumented)
+    argsShape: {
+        connectionName: z.ZodString;
+    };
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    protected execute(input: ToolArgs<typeof RemoveConnectionTool.argsShape>): Promise<CallToolResult>;
+    // (undocumented)
+    static operationType: OperationType;
+    // (undocumented)
+    static toolName: string;
+}
+
+// @public (undocumented)
 export type RenameCollectionOutput = z.infer<z.ZodObject<typeof RenameCollectionOutputSchema>>;
 
 // @public (undocumented)
@@ -1391,8 +1437,8 @@ export class StreamsBuildTool extends StreamsToolBase {
     argsShape: {
         projectId: z.ZodString;
         resource: z.ZodEnum<{
-            processor: "processor";
             connection: "connection";
+            processor: "processor";
             workspace: "workspace";
             privatelink: "privatelink";
         }>;
@@ -1654,8 +1700,8 @@ export class StreamsTeardownTool extends StreamsToolBase {
     argsShape: {
         projectId: z.ZodString;
         resource: z.ZodEnum<{
-            processor: "processor";
             connection: "connection";
+            processor: "processor";
             workspace: "workspace";
             privatelink: "privatelink";
             peering: "peering";
@@ -1677,10 +1723,10 @@ export class StreamsTeardownTool extends StreamsToolBase {
 
 // @public (undocumented)
 export class SwitchConnectionTool extends MongoDBToolBase {
-    constructor(params: ToolConstructorParams);
     // (undocumented)
     argsShape: {
         connectionString: z.ZodOptional<z.ZodString>;
+        connectionName: z.ZodOptional<z.ZodString>;
     };
     // (undocumented)
     description: string;

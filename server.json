@@ -66,6 +66,20 @@
           "isSecret": true
         },
         {
+          "name": "MDB_MCP_CONNECTION_STRINGS",
+          "description": "A JSON object mapping connection names to MongoDB connection strings.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "MDB_MCP_DEFAULT_CONNECTION_NAME",
+          "description": "The named connection to activate when the server starts.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
           "name": "MDB_MCP_DISABLE_SERVER_SIDE_JS",
           "description": "When set to true, disallows the use of server-side JavaScript operators (such as $where, $function, and $accumulator) in query filters and aggregation pipelines.",
           "isRequired": false,
@@ -326,6 +340,18 @@
           "type": "named",
           "name": "--connectionString",
           "description": "MongoDB connection string for direct database connections. Optional, if not set, you'll need to call the connect tool before interacting with MongoDB data.",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--connectionStrings",
+          "description": "A JSON object mapping connection names to MongoDB connection strings.",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--defaultConnectionName",
+          "description": "The named connection to activate when the server starts.",
           "isRequired": false
         },
         {
@@ -589,6 +615,20 @@
           "isSecret": true
         },
         {
+          "name": "MDB_MCP_CONNECTION_STRINGS",
+          "description": "A JSON object mapping connection names to MongoDB connection strings.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": true
+        },
+        {
+          "name": "MDB_MCP_DEFAULT_CONNECTION_NAME",
+          "description": "The named connection to activate when the server starts.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
           "name": "MDB_MCP_DISABLE_SERVER_SIDE_JS",
           "description": "When set to true, disallows the use of server-side JavaScript operators (such as $where, $function, and $accumulator) in query filters and aggregation pipelines.",
           "isRequired": false,
@@ -849,6 +889,18 @@
           "type": "named",
           "name": "--connectionString",
           "description": "MongoDB connection string for direct database connections. Optional, if not set, you'll need to call the connect tool before interacting with MongoDB data.",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--connectionStrings",
+          "description": "A JSON object mapping connection names to MongoDB connection strings.",
+          "isRequired": false
+        },
+        {
+          "type": "named",
+          "name": "--defaultConnectionName",
+          "description": "The named connection to activate when the server starts.",
           "isRequired": false
         },
         {

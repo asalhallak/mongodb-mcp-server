@@ -271,6 +271,7 @@ export type CommonProperties = {
     transport?: "stdio" | "http";
     config_atlas_auth?: TelemetryBoolSet;
     config_connection_string?: TelemetryBoolSet;
+    config_connection_count?: number;
     session_id?: string;
     hosting_mode?: string;
     has_docker?: TelemetryBoolSet;
@@ -328,6 +329,8 @@ export type ConnectionInfoOIDCConnectionAuthType = "oidc-auth-flow" | "oidc-devi
 export abstract class ConnectionManager {
     constructor();
     // (undocumented)
+    activateConnection(name: string): Promise<AnyConnectionState>;
+    // (undocumented)
     protected changeState<Event extends keyof ConnectionManagerEvents, State extends ConnectionManagerEvents[Event][0]>(event: Event, newState: State): State;
     // (undocumented)
     clientName: string;
@@ -336,13 +339,21 @@ export abstract class ConnectionManager {
     // (undocumented)
     abstract connect(settings: ConnectionSettings): Promise<AnyConnectionState>;
     // (undocumented)
+    get currentConnectionName(): string | undefined;
+    // (undocumented)
     get currentConnectionState(): AnyConnectionState;
     // (undocumented)
     abstract disconnect(): Promise<ConnectionStateDisconnected | ConnectionStateErrored>;
     // (undocumented)
+    disconnectConnection(name: string): Promise<ConnectionStateDisconnected | ConnectionStateErrored>;
+    // (undocumented)
     readonly events: Pick<EventEmitter<ConnectionManagerEvents>, "on" | "off" | "once">;
     // (undocumented)
     protected readonly _events: EventEmitter<ConnectionManagerEvents>;
+    // (undocumented)
+    listConnections(): ConnectionSummary[];
+    // (undocumented)
+    removeConnection(name: string): Promise<void>;
     // (undocumented)
     setClientName(clientName: string): void;
 }
@@ -384,7 +395,11 @@ export interface ConnectionSettings extends Omit<ConnectionInfo, "driverOptions"
     // (undocumented)
     atlas?: AtlasClusterConnectionInfo;
     // (undocumented)
+    connectionName?: string;
+    // (undocumented)
     driverOptions?: ConnectionInfo["driverOptions"];
+    // (undocumented)
+    source?: ConnectionSource;
 }
 
 // @public (undocumented)
@@ -818,6 +833,8 @@ export class Session extends EventEmitter<SessionEvents> {
     // (undocumented)
     connectToMongoDB(settings: ConnectionSettings): Promise<void>;
     // (undocumented)
+    get currentConnectionName(): string | undefined;
+    // (undocumented)
     disconnect(): Promise<void>;
     // (undocumented)
     readonly exportsManager: ExportsManager;
@@ -835,6 +852,8 @@ export class Session extends EventEmitter<SessionEvents> {
         version?: string;
         title?: string;
     };
+    // (undocumented)
+    removeConnection(name: string): Promise<void>;
     // (undocumented)
     get serviceProvider(): NodeDriverServiceProvider;
     // (undocumented)
@@ -1108,6 +1127,8 @@ export const UserConfigSchema: z.ZodObject<{
     apiClientId: z.ZodOptional<z.ZodString>;
     apiClientSecret: z.ZodOptional<z.ZodString>;
     connectionString: z.ZodOptional<z.ZodString>;
+    connectionStrings: z.ZodDefault<z.ZodObject<{}, z.core.$catchall<z.ZodString>>>;
+    defaultConnectionName: z.ZodOptional<z.ZodString>;
     loggers: z.ZodDefault<z.ZodPreprocess<z.ZodArray<z.ZodEnum<{
         disk: "disk";
         mcp: "mcp";

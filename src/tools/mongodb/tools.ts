@@ -22,3 +22,6 @@ export { LogsTool, type LogsOutput } from "./metadata/logs.js";
 export { ExportTool } from "./read/export.js";
 export { DropIndexTool, type DropIndexOutput } from "./delete/dropIndex.js";
 export { SwitchConnectionTool } from "./connect/switchConnection.js";
+export { ListConnectionsTool } from "./connect/listConnections.js";
+export { DisconnectConnectionTool } from "./connect/disconnectConnection.js";
+export { RemoveConnectionTool } from "./connect/removeConnection.js";

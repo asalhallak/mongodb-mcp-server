@@ -83,6 +83,19 @@ You can pass your connection string via environment variables, make sure to use 
 
 NOTE: The connection string can be configured to connect to any MongoDB cluster, whether it's a local instance or an Atlas cluster.
 
+To configure multiple named connections, provide a JSON object and select the startup default. Only the default is opened initially; other connections are opened on first use and remain available for fast switching within the MCP session.
+
+```json
+{
+  "env": {
+    "MDB_MCP_CONNECTION_STRINGS": "{\"production\":\"mongodb+srv://...\",\"staging\":\"mongodb://...\"}",
+    "MDB_MCP_DEFAULT_CONNECTION_NAME": "production"
+  }
+}
+```
+
+Use `list-connections`, `connect`, `switch-connection`, `disconnect-connection`, and `remove-connection` to manage the session registry. Connection strings are never returned by the listing tool.
+
 #### Option 2: Atlas API Credentials
 
 Use your Atlas API Service Accounts credentials. Must follow all the steps in [Atlas API Access](#atlas-api-access) section.
@@ -342,6 +355,7 @@ For more information about configuring OpenCode as an MCP client, including the 
 - `create-index` - Create an index for a collection
 - `db-stats` - Returns statistics that reflect the use state of a single database
 - `delete-many` - Removes all documents that match the filter from a MongoDB collection
+- `disconnect-connection` - Close a named MongoDB connection while retaining it for later reconnection.
 - `drop-collection` - Removes a collection or view from the database. The method also removes any indexes associated with the dropped collection.
 - `drop-database` - Removes the specified database, deleting the associated data files
 - `drop-index` - Drop an index for the provided database and collection.
@@ -350,8 +364,10 @@ For more information about configuring OpenCode as an MCP client, including the 
 - `find` - Run a find query against a MongoDB collection
 - `insert-many` - Insert an array of documents into a MongoDB collection. If the list of documents is above com.mongodb/maxRequestPayloadBytes, consider inserting them in batches.
 - `list-collections` - List all collections for a given database
+- `list-connections` - List named MongoDB connections and their status without exposing connection strings.
 - `list-databases` - List all databases for a MongoDB connection
 - `mongodb-logs` - Returns the most recent logged mongod events
+- `remove-connection` - Close and remove a named MongoDB connection from the current MCP session.
 - `rename-collection` - Renames a collection in a MongoDB database
 - `switch-connection` - Switch to a different MongoDB connection
 - `update-many` - Updates all documents that match the specified filter for a collection. If the list of documents is above com.mongodb/maxRequestPayloadBytes, consider updating them in batches.
@@ -424,6 +440,8 @@ The MongoDB MCP Server can be configured using multiple methods, with the follow
 | `MDB_MCP_ATLAS_TEMPORARY_DATABASE_USER_LIFETIME_MS` / `--atlasTemporaryDatabaseUserLifetimeMs` | `14400000`                                                                                                                                         | Time in milliseconds that temporary database users created when connecting to MongoDB Atlas clusters will remain active before being automatically deleted.                                              |
 | `MDB_MCP_CONFIRMATION_REQUIRED_TOOLS` / `--confirmationRequiredTools`                          | `"atlas-create-access-list,atlas-create-db-user,drop-database,drop-collection,delete-many,drop-index,atlas-streams-manage,atlas-streams-teardown"` | Comma separated values of tool names that require user confirmation before execution. Requires the client to support elicitation.                                                                        |
 | `MDB_MCP_CONNECTION_STRING` / `--connectionString`                                             | `<not set>`                                                                                                                                        | MongoDB connection string for direct database connections. Optional, if not set, you'll need to call the connect tool before interacting with MongoDB data.                                              |
+| `MDB_MCP_CONNECTION_STRINGS` / `--connectionStrings`                                           | `"{}"`                                                                                                                                             | A JSON object mapping connection names to MongoDB connection strings.                                                                                                                                    |
+| `MDB_MCP_DEFAULT_CONNECTION_NAME` / `--defaultConnectionName`                                  | `<not set>`                                                                                                                                        | The named connection to activate when the server starts.                                                                                                                                                 |
 | `MDB_MCP_DISABLE_SERVER_SIDE_JS` / `--disableServerSideJs`                                     | `true`                                                                                                                                             | When set to true, disallows the use of server-side JavaScript operators (such as $where, $function, and $accumulator) in query filters and aggregation pipelines.                                        |
 | `MDB_MCP_DISABLED_TOOLS` / `--disabledTools`                                                   | `""`                                                                                                                                               | Comma separated values of tool names, operation types, and/or categories of tools that will be disabled.                                                                                                 |
 | `MDB_MCP_DRY_RUN` / `--dryRun`                                                                 | `false`                                                                                                                                            | When true, runs the server in dry mode: dumps configuration and enabled tools, then exits without starting the server.                                                                                   |

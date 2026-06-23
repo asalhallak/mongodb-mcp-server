@@ -210,6 +210,9 @@ export type CommonProperties = {
      */
     config_connection_string?: TelemetryBoolSet;
 
+    /** Number of connection definitions configured at startup. */
+    config_connection_count?: number;
+
     /**
      * The randomly generated session id.
      */

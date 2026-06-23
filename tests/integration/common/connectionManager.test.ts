@@ -76,7 +76,7 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 await connectionManager().disconnect();
             });
 
-            it("should notify that it was disconnected before connecting", () => {
+            it("should notify that it was disconnected", () => {
                 expect(connectionManagerSpies["connection-close"]).toHaveBeenCalled();
             });
 
@@ -92,7 +92,7 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 });
             });
 
-            it("should notify that it was disconnected before connecting", () => {
+            it("should notify that the replaced connection was closed", () => {
                 expect(connectionManagerSpies["connection-close"]).toHaveBeenCalled();
             });
 
@@ -116,8 +116,8 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 }
             });
 
-            it("should notify that it was disconnected before connecting", () => {
-                expect(connectionManagerSpies["connection-close"]).toHaveBeenCalled();
+            it("should preserve the existing connection while the replacement fails", () => {
+                expect(connectionManagerSpies["connection-close"]).not.toHaveBeenCalled();
             });
 
             it("should notify that it failed connecting", () => {
@@ -132,8 +132,8 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 });
             });
 
-            it("should be marked explicitly as connected", () => {
-                expect(connectionManager().currentConnectionState.tag).toEqual("errored");
+            it("should remain connected to the previous connection", () => {
+                expect(connectionManager().currentConnectionState.tag).toEqual("connected");
             });
         });
 
@@ -157,8 +157,8 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 }
             });
 
-            it("should notify that it was disconnected before connecting", () => {
-                expect(connectionManagerSpies["connection-close"]).toHaveBeenCalled();
+            it("should preserve the existing connection while the replacement fails", () => {
+                expect(connectionManagerSpies["connection-close"]).not.toHaveBeenCalled();
             });
 
             it("should notify that it failed connecting", () => {
@@ -173,8 +173,8 @@ describeWithMongoDB("Connection Manager", (integration) => {
                 });
             });
 
-            it("should be marked explicitly as connected", () => {
-                expect(connectionManager().currentConnectionState.tag).toEqual("errored");
+            it("should remain connected to the previous connection", () => {
+                expect(connectionManager().currentConnectionState.tag).toEqual("connected");
             });
         });
     });

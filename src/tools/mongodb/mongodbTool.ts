@@ -31,7 +31,7 @@ export abstract class MongoDBToolBase extends ToolBase {
                 );
             }
 
-            if (this.config.connectionString) {
+            if (this.config.connectionString || this.config.defaultConnectionName) {
                 try {
                     await this.session.connectToConfiguredConnection();
                 } catch (error) {

@@ -3,7 +3,7 @@ import { MongoServerError } from "mongodb";
 import { NodeDriverServiceProvider } from "@mongosh/service-provider-node-driver";
 import { generateConnectionInfoFromCliArgs, type ConnectionInfo } from "@mongosh/arg-parser";
 import type { DeviceId } from "../helpers/deviceId.js";
-import { type UserConfig } from "./config/userConfig.js";
+import { CONNECTION_NAME_PATTERN, type UserConfig } from "./config/userConfig.js";
 import { MongoDBError, ErrorCodes } from "./errors.js";
 import { type LoggerBase, LogId } from "./logging/index.js";
 import { packageInfo } from "./packageInfo.js";
@@ -19,10 +19,22 @@ export type { ConnectionStringInfo, ConnectionStringAuthType, AtlasClusterConnec
 export interface ConnectionSettings extends Omit<ConnectionInfo, "driverOptions"> {
     driverOptions?: ConnectionInfo["driverOptions"];
     atlas?: AtlasClusterConnectionInfo;
+    connectionName?: string;
+    source?: ConnectionSource;
 }
 
 export type ConnectionTag = "connected" | "connecting" | "disconnected" | "errored";
 export type OIDCConnectionAuthType = "oidc-auth-flow" | "oidc-device-flow";
+export type ConnectionSource = "configured" | "runtime" | "atlas" | "atlas-local";
+
+export interface ConnectionSummary {
+    name: string;
+    status: ConnectionTag;
+    isActive: boolean;
+    source: ConnectionSource;
+    connectionStringInfo?: ConnectionStringInfo;
+    connectedAtlasCluster?: AtlasClusterConnectionInfo;
+}
 
 export interface ConnectionState {
     tag: ConnectionTag;
@@ -208,6 +220,45 @@ export abstract class ConnectionManager {
         return this.state;
     }
 
+    get currentConnectionName(): string | undefined {
+        return this.state.tag === "disconnected" ? undefined : "default";
+    }
+
+    listConnections(): ConnectionSummary[] {
+        return this.currentConnectionName
+            ? [
+                  {
+                      name: this.currentConnectionName,
+                      status: this.currentConnectionState.tag,
+                      isActive: true,
+                      source: "runtime",
+                      connectionStringInfo: this.currentConnectionState.connectionStringInfo,
+                      connectedAtlasCluster: this.currentConnectionState.connectedAtlasCluster,
+                  },
+              ]
+            : [];
+    }
+
+    activateConnection(name: string): Promise<AnyConnectionState> {
+        if (name === this.currentConnectionName) {
+            return Promise.resolve(this.currentConnectionState);
+        }
+        return Promise.reject(
+            new MongoDBError(ErrorCodes.NotConnectedToMongoDB, `Connection '${name}' was not found.`)
+        );
+    }
+
+    async disconnectConnection(name: string): Promise<ConnectionStateDisconnected | ConnectionStateErrored> {
+        if (name !== this.currentConnectionName) {
+            throw new MongoDBError(ErrorCodes.NotConnectedToMongoDB, `Connection '${name}' was not found.`);
+        }
+        return await this.disconnect();
+    }
+
+    async removeConnection(name: string): Promise<void> {
+        await this.disconnectConnection(name);
+    }
+
     protected changeState<Event extends keyof ConnectionManagerEvents, State extends ConnectionManagerEvents[Event][0]>(
         event: Event,
         newState: State
@@ -246,7 +297,13 @@ export abstract class ConnectionManager {
  */
 export class MCPConnectionManager extends ConnectionManager {
     private deviceId: DeviceId;
-    private bus: EventEmitter;
+    private readonly connections = new Map<
+        string,
+        { settings: ConnectionSettings; source: ConnectionSource; state: AnyConnectionState; bus?: EventEmitter }
+    >();
+    private readonly connectionOperations = new Map<string, Promise<AnyConnectionState>>();
+    private activeConnectionName?: string;
+    private readonly injectedBus?: EventEmitter;
 
     /**
      * @param userConfig - Active user configuration; used when classifying the
@@ -265,16 +322,43 @@ export class MCPConnectionManager extends ConnectionManager {
         bus?: EventEmitter
     ) {
         super();
-        this.bus = bus ?? new EventEmitter();
-        this.bus.on("mongodb-oidc-plugin:auth-failed", this.onOidcAuthFailed.bind(this));
-        // eslint-disable-next-line @typescript-eslint/no-misused-promises
-        this.bus.on("mongodb-oidc-plugin:auth-succeeded", this.onOidcAuthSucceeded.bind(this));
+        this.injectedBus = bus;
         this.deviceId = deviceId;
+
+        if (userConfig.connectionString) {
+            this.registerConfiguredConnection("default", userConfig.connectionString);
+        }
+        for (const [name, connectionString] of Object.entries(userConfig.connectionStrings ?? {})) {
+            this.registerConfiguredConnection(name, connectionString);
+        }
+    }
+
+    override get currentConnectionName(): string | undefined {
+        return this.activeConnectionName;
+    }
+
+    override listConnections(): ConnectionSummary[] {
+        return [...this.connections.entries()].map(([name, connection]) => ({
+            name,
+            status: connection.state.tag,
+            isActive: name === this.activeConnectionName,
+            source: connection.source,
+            connectionStringInfo: connection.state.connectionStringInfo,
+            connectedAtlasCluster: connection.state.connectedAtlasCluster,
+        }));
+    }
+
+    private registerConfiguredConnection(name: string, connectionString: string): void {
+        this.connections.set(name, {
+            settings: { connectionString, connectionName: name, source: "configured" },
+            source: "configured",
+            state: { tag: "disconnected" },
+        });
     }
 
     /**
-     * Opens a new MongoDB connection from the supplied {@link ConnectionSettings},
-     * disconnecting any prior connection first.
+     * Opens or replaces a named MongoDB connection from the supplied
+     * {@link ConnectionSettings}. Other named connections remain open.
      *
      * Resolves to a `connected` state for non-OIDC auth and to a `connecting`
      * state for OIDC flows (which transition to `connected` once the OIDC
@@ -284,14 +368,33 @@ export class MCPConnectionManager extends ConnectionManager {
      * {@link ErrorCodes.NotConnectedToMongoDB}.
      */
     override async connect(settings: ConnectionSettings): Promise<AnyConnectionState> {
-        this._events.emit("connection-request", this.currentConnectionState);
-
-        if (this.currentConnectionState.tag === "connected" || this.currentConnectionState.tag === "connecting") {
-            await this.disconnect();
+        const name = settings.connectionName ?? "default";
+        const previousOperation = this.connectionOperations.get(name) ?? Promise.resolve(this.currentConnectionState);
+        const operation = previousOperation
+            .catch(() => this.currentConnectionState)
+            .then(() => this.connectInternal(settings));
+        this.connectionOperations.set(name, operation);
+        try {
+            return await operation;
+        } finally {
+            if (this.connectionOperations.get(name) === operation) {
+                this.connectionOperations.delete(name);
+            }
         }
+    }
+
+    private async connectInternal(settings: ConnectionSettings): Promise<AnyConnectionState> {
+        const name = settings.connectionName ?? "default";
+        if (!CONNECTION_NAME_PATTERN.test(name)) {
+            throw new MongoDBError(ErrorCodes.MisconfiguredConnectionString, `Invalid connection name '${name}'.`);
+        }
+        const source = settings.source ?? "runtime";
+        const previous = this.connections.get(name);
+        this._events.emit("connection-request", this.currentConnectionState);
 
         let serviceProvider: Promise<NodeDriverServiceProvider>;
         let connectionStringInfo: ConnectionStringInfo = { authType: "scram", hostType: "unknown" };
+        const bus = this.injectedBus ?? new EventEmitter();
 
         try {
             settings = { ...settings };
@@ -320,7 +423,10 @@ export class MCPConnectionManager extends ConnectionManager {
 
             if (connectionInfo.driverOptions.oidc) {
                 connectionInfo.driverOptions.oidc.allowedFlows ??= ["auth-code"];
-                connectionInfo.driverOptions.oidc.notifyDeviceFlow ??= this.onOidcNotifyDeviceFlow.bind(this);
+                connectionInfo.driverOptions.oidc.notifyDeviceFlow ??= (flowInfo: {
+                    verificationUrl: string;
+                    userCode: string;
+                }): void => this.onOidcNotifyDeviceFlow(name, flowInfo);
             }
 
             connectionInfo.driverOptions.proxy ??= { useEnvironmentVariableProxies: true };
@@ -340,44 +446,101 @@ export class MCPConnectionManager extends ConnectionManager {
                     ...connectionInfo.driverOptions,
                 },
                 undefined,
-                this.bus
+                bus
             );
         } catch (error: unknown) {
             const errorReason = error instanceof Error ? error.message : `${error as string}`;
-            this.changeState("connection-error", {
+            const errorState: ConnectionStateErrored = {
                 tag: "errored",
                 errorReason,
                 connectionStringInfo,
                 connectedAtlasCluster: settings.atlas,
-            });
+            };
+            if (previous) {
+                this.connections.set(name, previous);
+            } else {
+                this.connections.set(name, { settings, source, state: errorState, bus });
+            }
+            if (!this.activeConnectionName) {
+                this.changeState("connection-error", errorState);
+            } else {
+                this._events.emit("connection-error", errorState);
+            }
             throw new MongoDBError(ErrorCodes.MisconfiguredConnectionString, errorReason);
         }
 
         try {
             if (connectionStringInfo.authType.startsWith("oidc")) {
-                return this.changeState("connection-request", {
+                const connectingState: ConnectionStateConnecting = {
                     tag: "connecting",
                     serviceProvider,
                     connectedAtlasCluster: settings.atlas,
                     connectionStringInfo,
                     oidcConnectionType: connectionStringInfo.authType as OIDCConnectionAuthType,
-                });
+                };
+                this.connections.set(name, { settings, source, state: connectingState, bus });
+                this.activeConnectionName = name;
+                this.attachOidcListeners(name, bus);
+                return this.changeState("connection-request", connectingState);
             }
 
-            return this.changeState(
-                "connection-success",
-                new ConnectionStateConnected(await serviceProvider, connectionStringInfo, settings.atlas)
+            const connectedState = new ConnectionStateConnected(
+                await serviceProvider,
+                connectionStringInfo,
+                settings.atlas
             );
+            if (previous) {
+                try {
+                    await this.closeState(previous.state);
+                } catch (error: unknown) {
+                    this.logger.warning({
+                        id: LogId.mongodbDisconnectFailure,
+                        context: "ConnectionManager",
+                        message: `Connected replacement '${name}', but closing its previous provider failed: ${String(error)}`,
+                    });
+                }
+                if (previous.state.tag === "connected" || previous.state.tag === "connecting") {
+                    this._events.emit("connection-close", { tag: "disconnected" });
+                }
+            }
+            this.connections.set(name, { settings, source, state: connectedState, bus });
+            this.activeConnectionName = name;
+            return this.changeState("connection-success", connectedState);
         } catch (error: unknown) {
             const errorReason = error instanceof Error ? error.message : `${error as string}`;
-            this.changeState("connection-error", {
+            const errorState: ConnectionStateErrored = {
                 tag: "errored",
                 errorReason,
                 connectionStringInfo,
                 connectedAtlasCluster: settings.atlas,
-            });
+            };
+            if (previous) {
+                this.connections.set(name, previous);
+            } else {
+                this.connections.set(name, { settings, source, state: errorState, bus });
+            }
+            if (!this.activeConnectionName) {
+                this.changeState("connection-error", errorState);
+            } else {
+                this._events.emit("connection-error", errorState);
+            }
             throw new MongoDBError(ErrorCodes.NotConnectedToMongoDB, errorReason);
         }
+    }
+
+    override async activateConnection(name: string): Promise<AnyConnectionState> {
+        const connection = this.connections.get(name);
+        if (!connection) {
+            throw new MongoDBError(ErrorCodes.NotConnectedToMongoDB, `Connection '${name}' was not found.`);
+        }
+        if (connection.state.tag === "connected" || connection.state.tag === "connecting") {
+            this.activeConnectionName = name;
+            return this.changeState(
+                connection.state.tag === "connected" ? "connection-success" : "connection-request",
+                connection.state
+            );
+        }
+        return await this.connect({ ...connection.settings, connectionName: name, source: connection.source });
     }
 
     /**
@@ -387,27 +550,48 @@ export class MCPConnectionManager extends ConnectionManager {
      * which case the current state is returned as-is.
      */
     override async disconnect(): Promise<ConnectionStateDisconnected | ConnectionStateErrored> {
-        if (this.currentConnectionState.tag === "disconnected" || this.currentConnectionState.tag === "errored") {
-            return this.currentConnectionState;
+        if (!this.activeConnectionName) {
+            return { tag: "disconnected" };
+        }
+        return await this.disconnectConnection(this.activeConnectionName);
+    }
+
+    override async disconnectConnection(name: string): Promise<ConnectionStateDisconnected | ConnectionStateErrored> {
+        const connection = this.connections.get(name);
+        if (!connection) {
+            throw new MongoDBError(ErrorCodes.NotConnectedToMongoDB, `Connection '${name}' was not found.`);
         }
 
-        if (this.currentConnectionState.tag === "connected" || this.currentConnectionState.tag === "connecting") {
-            try {
-                if (this.currentConnectionState.tag === "connected") {
-                    await this.currentConnectionState.serviceProvider?.close();
-                }
-                if (this.currentConnectionState.tag === "connecting") {
-                    const serviceProvider = await this.currentConnectionState.serviceProvider;
-                    await serviceProvider.close();
-                }
-            } finally {
-                this.changeState("connection-close", {
-                    tag: "disconnected",
-                });
-            }
+        if (connection.state.tag === "errored") {
+            return connection.state;
         }
 
-        return { tag: "disconnected" };
+        await this.closeState(connection.state);
+        const disconnectedState: ConnectionStateDisconnected = {
+            tag: "disconnected",
+            connectionStringInfo: connection.state.connectionStringInfo,
+            connectedAtlasCluster: connection.state.connectedAtlasCluster,
+        };
+        connection.state = disconnectedState;
+        if (this.activeConnectionName === name) {
+            this.activeConnectionName = undefined;
+            return this.changeState("connection-close", disconnectedState);
+        }
+        this._events.emit("connection-close", disconnectedState);
+        return disconnectedState;
+    }
+
+    override async removeConnection(name: string): Promise<void> {
+        const connection = this.connections.get(name);
+        if (!connection) {
+            throw new MongoDBError(ErrorCodes.NotConnectedToMongoDB, `Connection '${name}' was not found.`);
+        }
+        await this.closeState(connection.state);
+        this.connections.delete(name);
+        if (this.activeConnectionName === name) {
+            this.activeConnectionName = undefined;
+            this.changeState("connection-close", { tag: "disconnected" });
+        }
     }
 
     /**
@@ -417,7 +601,21 @@ export class MCPConnectionManager extends ConnectionManager {
      */
     override async close(): Promise<void> {
         try {
-            await this.disconnect();
+            const closeResults = await Promise.allSettled(
+                [...this.connections.values()].map((connection) => this.closeState(connection.state))
+            );
+            for (const result of closeResults) {
+                if (result.status === "rejected") {
+                    this.logger.error({
+                        id: LogId.mongodbDisconnectFailure,
+                        context: "ConnectionManager",
+                        message: `Error when closing MongoDB connection: ${String(result.reason)}`,
+                    });
+                }
+            }
+            this.connections.clear();
+            this.activeConnectionName = undefined;
+            this.changeState("connection-close", { tag: "disconnected" });
         } catch (err: unknown) {
             const error = err instanceof Error ? err : new Error(String(err));
             this.logger.error({
@@ -430,28 +628,37 @@ export class MCPConnectionManager extends ConnectionManager {
         }
     }
 
-    private onOidcAuthFailed(error: unknown): void {
-        if (
-            this.currentConnectionState.tag === "connecting" &&
-            this.currentConnectionState.connectionStringInfo?.authType?.startsWith("oidc")
-        ) {
-            void this.disconnectOnOidcError(error);
+    private async closeState(state: AnyConnectionState): Promise<void> {
+        if (state.tag === "connected") {
+            await state.serviceProvider.close?.();
+        } else if (state.tag === "connecting") {
+            await (await state.serviceProvider).close?.();
         }
     }
 
-    private async onOidcAuthSucceeded(): Promise<void> {
-        if (
-            this.currentConnectionState.tag === "connecting" &&
-            this.currentConnectionState.connectionStringInfo?.authType?.startsWith("oidc")
-        ) {
-            this.changeState(
-                "connection-success",
-                new ConnectionStateConnected(
-                    await this.currentConnectionState.serviceProvider,
-                    this.currentConnectionState.connectionStringInfo,
-                    this.currentConnectionState.connectedAtlasCluster
-                )
+    private attachOidcListeners(name: string, bus: EventEmitter): void {
+        bus.once("mongodb-oidc-plugin:auth-failed", (error: unknown) => {
+            void this.disconnectOnOidcError(name, error);
+        });
+        bus.once("mongodb-oidc-plugin:auth-succeeded", () => {
+            void this.onOidcAuthSucceeded(name);
+        });
+    }
+
+    private async onOidcAuthSucceeded(name: string): Promise<void> {
+        const connection = this.connections.get(name);
+        if (connection?.state.tag === "connecting") {
+            const connectedState = new ConnectionStateConnected(
+                await connection.state.serviceProvider,
+                connection.state.connectionStringInfo,
+                connection.state.connectedAtlasCluster
             );
+            connection.state = connectedState;
+            if (this.activeConnectionName === name) {
+                this.changeState("connection-success", connectedState);
+            } else {
+                this._events.emit("connection-success", connectedState);
+            }
         }
 
         this.logger.info({
@@ -461,21 +668,23 @@ export class MCPConnectionManager extends ConnectionManager {
         });
     }
 
-    private onOidcNotifyDeviceFlow(flowInfo: { verificationUrl: string; userCode: string }): void {
-        if (
-            this.currentConnectionState.tag === "connecting" &&
-            this.currentConnectionState.connectionStringInfo?.authType?.startsWith("oidc")
-        ) {
-            this.changeState("connection-request", {
-                ...this.currentConnectionState,
+    private onOidcNotifyDeviceFlow(name: string, flowInfo: { verificationUrl: string; userCode: string }): void {
+        const connection = this.connections.get(name);
+        if (connection?.state.tag === "connecting") {
+            const state: ConnectionStateConnecting = {
+                ...connection.state,
                 tag: "connecting",
                 connectionStringInfo: {
-                    ...this.currentConnectionState.connectionStringInfo,
+                    ...(connection.state.connectionStringInfo as ConnectionStringInfo),
                     authType: "oidc-device-flow",
                 },
                 oidcLoginUrl: flowInfo.verificationUrl,
                 oidcUserCode: flowInfo.userCode,
-            });
+            };
+            connection.state = state;
+            if (this.activeConnectionName === name) {
+                this.changeState("connection-request", state);
+            }
         }
 
         this.logger.info({
@@ -485,9 +694,9 @@ export class MCPConnectionManager extends ConnectionManager {
         });
     }
 
-    private async disconnectOnOidcError(error: unknown): Promise<void> {
+    private async disconnectOnOidcError(name: string, error: unknown): Promise<void> {
         try {
-            await this.disconnect();
+            await this.disconnectConnection(name);
         } catch (error: unknown) {
             this.logger.warning({
                 id: LogId.oidcFlow,
@@ -495,7 +704,16 @@ export class MCPConnectionManager extends ConnectionManager {
                 message: String(error),
             });
         } finally {
-            this.changeState("connection-error", { tag: "errored", errorReason: String(error) });
+            const connection = this.connections.get(name);
+            const errorState: ConnectionStateErrored = { tag: "errored", errorReason: String(error) };
+            if (connection) {
+                connection.state = errorState;
+            }
+            if (this.activeConnectionName === name || !this.activeConnectionName) {
+                this.changeState("connection-error", errorState);
+            } else {
+                this._events.emit("connection-error", errorState);
+            }
         }
     }
 }
