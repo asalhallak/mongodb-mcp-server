@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { type UserConfig, UserConfigSchema } from "../../../src/common/config/userConfig.js";
+import { type UserConfig, UserConfigSchema, validateConnectionConfig } from "../../../src/common/config/userConfig.js";
 import { parseUserConfig, defaultParserOptions } from "../../../src/common/config/parseUserConfig.js";
 import {
     getLogPath,
@@ -57,6 +57,7 @@ const expectedDefaults = {
     externallyManagedSessions: false,
     httpResponseType: "sse",
     monitoringServerFeatures: ["health-check"],
+    connectionStrings: {},
 };
 
 const CONFIG_FIXTURES = {
@@ -107,6 +108,43 @@ describe("config", () => {
                 setVariable("MDB_MCP_CONNECTION_STRING", "mongodb://user:password@host1,host2,host3/");
                 const { parsed: actual } = parseUserConfig({ args: [] });
                 expect(actual?.connectionString).toEqual("mongodb://user:password@host1,host2,host3/");
+            });
+
+            it("parses named connection strings from JSON", () => {
+                setVariable(
+                    "MDB_MCP_CONNECTION_STRINGS",
+                    JSON.stringify({ production: "mongodb://prod.example", staging: "mongodb://staging.example" })
+                );
+                setVariable("MDB_MCP_DEFAULT_CONNECTION_NAME", "production");
+                const { parsed, error } = parseUserConfig({ args: [] });
+                expect(error).toBeUndefined();
+                expect(parsed?.connectionStrings).toEqual({
+                    production: "mongodb://prod.example",
+                    staging: "mongodb://staging.example",
+                });
+                expect(parsed?.defaultConnectionName).toBe("production");
+            });
+
+            it("requires a default for named-only configuration", () => {
+                setVariable("MDB_MCP_CONNECTION_STRINGS", JSON.stringify({ production: "mongodb://prod.example" }));
+                expect(parseUserConfig({ args: [] }).error).toContain("defaultConnectionName is required");
+            });
+
+            it("rejects invalid and missing default connection names", () => {
+                expect(
+                    validateConnectionConfig(
+                        UserConfigSchema.parse({
+                            connectionStrings: { production: "mongodb://prod.example" },
+                            defaultConnectionName: "missing",
+                        })
+                    )
+                ).toBeDefined();
+                expect(
+                    UserConfigSchema.safeParse({
+                        connectionStrings: { "bad name": "mongodb://prod.example" },
+                        defaultConnectionName: "bad name",
+                    }).success
+                ).toBe(false);
             });
         });
 
@@ -912,9 +950,19 @@ describe("keychain management", () => {
 
     for (const secretKey of secretsFromSchema) {
         it(`should register ${secretKey} as a secret in the root keychain`, () => {
-            parseUserConfig({ args: [`--${secretKey}`, secretKey] });
+            const secretValue = secretKey === "connectionStrings" ? "mongodb://named-secret" : secretKey;
+            const args =
+                secretKey === "connectionStrings"
+                    ? [
+                          "--connectionStrings",
+                          JSON.stringify({ named: secretValue }),
+                          "--defaultConnectionName",
+                          "named",
+                      ]
+                    : [`--${secretKey}`, secretValue];
+            parseUserConfig({ args });
 
-            const registeredSecret = keychain.allSecrets.find((s) => s.value === secretKey);
+            const registeredSecret = keychain.allSecrets.find((s) => s.value === secretValue);
             expect(registeredSecret).toBeDefined();
         });
     }

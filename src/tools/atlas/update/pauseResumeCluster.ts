@@ -62,7 +62,10 @@ export class PauseResumeClusterTool extends AtlasToolBase {
             // Disconnect if the cluster being paused is the one with the active connection.
             const connection = this.session.connectedAtlasCluster;
             if (connection?.projectId === projectId && connection?.clusterName === clusterName) {
-                await this.session.disconnect();
+                const connectionName = this.session.currentConnectionName;
+                if (connectionName) {
+                    await this.session.connectionManager.disconnectConnection(connectionName);
+                }
                 text += ` The connection to cluster "${clusterName}" is now disconnected.`;
                 disconnected = true;
             }

@@ -104,11 +104,30 @@ export class Session extends EventEmitter<SessionEvents> {
     }
 
     async disconnect(): Promise<void> {
-        const atlasCluster = this.connectedAtlasCluster;
+        const atlasClusters = this.connectionManager
+            .listConnections()
+            .map((connection) => connection.connectedAtlasCluster)
+            .filter((atlas): atlas is AtlasClusterConnectionInfo => atlas !== undefined);
 
         await this.connectionManager.close();
 
-        if (atlasCluster?.username && atlasCluster?.projectId && this.apiClient) {
+        for (const atlasCluster of atlasClusters) {
+            this.deleteTemporaryAtlasUser(atlasCluster);
+        }
+    }
+
+    async removeConnection(name: string): Promise<void> {
+        const atlasCluster = this.connectionManager
+            .listConnections()
+            .find((connection) => connection.name === name)?.connectedAtlasCluster;
+        await this.connectionManager.removeConnection(name);
+        if (atlasCluster) {
+            this.deleteTemporaryAtlasUser(atlasCluster);
+        }
+    }
+
+    private deleteTemporaryAtlasUser(atlasCluster: AtlasClusterConnectionInfo): void {
+        if (atlasCluster.username && atlasCluster.projectId && this.apiClient) {
             void this.apiClient
                 .deleteDatabaseUser({
                     params: {
@@ -138,14 +157,23 @@ export class Session extends EventEmitter<SessionEvents> {
     }
 
     async connectToConfiguredConnection(): Promise<void> {
+        const connectionName = this.userConfig.defaultConnectionName ?? "default";
+        if (this.connectionManager.listConnections().some((connection) => connection.name === connectionName)) {
+            await this.connectionManager.activateConnection(connectionName);
+            return;
+        }
+
         const connectionInfo = generateConnectionInfoFromCliArgs({
             ...this.userConfig,
             connectionSpecifier: this.userConfig.connectionString,
         });
-        await this.connectToMongoDB(connectionInfo);
+        await this.connectToMongoDB({ ...connectionInfo, connectionName });
     }
 
     async connectToMongoDB(settings: ConnectionSettings): Promise<void> {
+        if (!this.keychain.allSecrets.some((secret) => secret.value === settings.connectionString)) {
+            this.keychain.register(settings.connectionString, "mongodb uri");
+        }
         await this.connectionManager.connect({ ...settings });
     }
 
@@ -187,5 +215,9 @@ export class Session extends EventEmitter<SessionEvents> {
 
     get connectionStringInfo(): ConnectionStringInfo | undefined {
         return this.connectionManager.currentConnectionState.connectionStringInfo;
+    }
+
+    get currentConnectionName(): string | undefined {
+        return this.connectionManager.currentConnectionName;
     }
 }

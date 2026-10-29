@@ -1,7 +1,7 @@
 import { type CliOptions, generateConnectionInfoFromCliArgs } from "@mongosh/arg-parser";
 import { Keychain } from "../keychain.js";
 import type { Secret } from "../keychain.js";
-import { UserConfigSchema, ALL_CONFIG_KEYS, type UserConfig } from "./userConfig.js";
+import { UserConfigSchema, ALL_CONFIG_KEYS, type UserConfig, validateConnectionConfig } from "./userConfig.js";
 import {
     defaultParserOptions as defaultArgParserOptions,
     createParseArgsWithCliOptions,
@@ -87,6 +87,14 @@ export function parseUserConfig({
     // TODO: Separate correctly parsed user config from all other valid
     // arguments relevant to mongosh's args-parser.
     const userConfig: UserConfig = { ...parsed, ...configParseResult.data };
+    const connectionConfigError = validateConnectionConfig(userConfig);
+    if (connectionConfigError) {
+        return {
+            error: `Invalid configuration for the following fields:\n${connectionConfigError}`,
+            warnings,
+            parsed: undefined,
+        };
+    }
     registerKnownSecretsInRootKeychain(userConfig);
     return {
         parsed: userConfig,
@@ -177,6 +185,9 @@ function registerKnownSecretsInRootKeychain(userConfig: Partial<UserConfig>): vo
     maybeRegister(userConfig.username, "user");
     maybeRegister(userConfig.voyageApiKey, "password");
     maybeRegister(userConfig.connectionString, "mongodb uri");
+    for (const connectionString of Object.values(userConfig.connectionStrings ?? {})) {
+        maybeRegister(connectionString, "mongodb uri");
+    }
 }
 
 function matchingConfigKey(key: string): string | undefined {

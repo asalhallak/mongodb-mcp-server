@@ -394,7 +394,12 @@ function legacyConfigFromSession(
             mcp_client_name: session.mcpClient?.name,
             session_id: session.sessionId,
             config_atlas_auth: session.apiClient?.isAuthConfigured() ? "true" : "false",
-            config_connection_string: userConfig.connectionString ? "true" : "false",
+            config_connection_string:
+                userConfig.connectionString || Object.keys(userConfig.connectionStrings ?? {}).length > 0
+                    ? "true"
+                    : "false",
+            config_connection_count:
+                Object.keys(userConfig.connectionStrings ?? {}).length + (userConfig.connectionString ? 1 : 0),
         }),
     };
 }

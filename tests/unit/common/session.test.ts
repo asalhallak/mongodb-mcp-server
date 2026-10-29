@@ -136,6 +136,50 @@ describe("Session", () => {
             // Should use 'unknown' for client name when agent runner is not set
             expect(connectionString).toContain("--test-device-id--unknown");
         });
+
+        it("keeps named connections live and switches without reconnecting", async () => {
+            const firstClose = vi.fn();
+            const secondClose = vi.fn();
+            const firstProvider = { close: firstClose } as unknown as NodeDriverServiceProvider;
+            const secondProvider = { close: secondClose } as unknown as NodeDriverServiceProvider;
+            MockNodeDriverServiceProvider.connect = vi
+                .fn()
+                .mockResolvedValueOnce(firstProvider)
+                .mockResolvedValueOnce(secondProvider);
+
+            await session.connectToMongoDB({ connectionString: "mongodb://first", connectionName: "first" });
+            await session.connectToMongoDB({ connectionString: "mongodb://second", connectionName: "second" });
+
+            expect(session.currentConnectionName).toBe("second");
+            expect(session.connectionManager.listConnections()).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ name: "first", status: "connected", isActive: false }),
+                    expect.objectContaining({ name: "second", status: "connected", isActive: true }),
+                ])
+            );
+
+            await session.connectionManager.activateConnection("first");
+            expect(session.serviceProvider).toBe(firstProvider);
+            expect(MockNodeDriverServiceProvider.connect).toHaveBeenCalledTimes(2);
+            expect(firstClose).not.toHaveBeenCalled();
+            expect(secondClose).not.toHaveBeenCalled();
+        });
+
+        it("preserves the active connection when another named connection fails", async () => {
+            const firstProvider = { close: vi.fn() } as unknown as NodeDriverServiceProvider;
+            MockNodeDriverServiceProvider.connect = vi
+                .fn()
+                .mockResolvedValueOnce(firstProvider)
+                .mockRejectedValueOnce(new Error("connection failed"));
+
+            await session.connectToMongoDB({ connectionString: "mongodb://first", connectionName: "first" });
+            await expect(
+                session.connectToMongoDB({ connectionString: "mongodb://second", connectionName: "second" })
+            ).rejects.toThrow("connection failed");
+
+            expect(session.currentConnectionName).toBe("first");
+            expect(session.serviceProvider).toBe(firstProvider);
+        });
     });
 
     describe("getSearchIndexAvailability", () => {

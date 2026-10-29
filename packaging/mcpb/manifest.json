@@ -47,6 +47,8 @@
       ],
       "env": {
         "MDB_MCP_CONNECTION_STRING": "${user_config.connection_string}",
+        "MDB_MCP_CONNECTION_STRINGS": "${user_config.connection_strings}",
+        "MDB_MCP_DEFAULT_CONNECTION_NAME": "${user_config.default_connection_name}",
         "MDB_MCP_API_CLIENT_ID": "${user_config.atlas_client_id}",
         "MDB_MCP_API_CLIENT_SECRET": "${user_config.atlas_client_secret}",
         "MDB_MCP_VOYAGE_API_KEY": "${user_config.voyage_api_key}",
@@ -61,6 +63,21 @@
       "title": "MongoDB connection string",
       "description": "Optional. If omitted, you can connect to an Atlas deployment or a local MongoDB instance at runtime.",
       "sensitive": true,
+      "required": false,
+      "default": ""
+    },
+    "connection_strings": {
+      "type": "string",
+      "title": "Named MongoDB connection strings",
+      "description": "Optional JSON object mapping connection names to connection strings.",
+      "sensitive": true,
+      "required": false,
+      "default": "{}"
+    },
+    "default_connection_name": {
+      "type": "string",
+      "title": "Default connection name",
+      "description": "Required when named connections are configured without a legacy connection string.",
       "required": false,
       "default": ""
     },

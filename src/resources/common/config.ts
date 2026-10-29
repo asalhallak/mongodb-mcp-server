@@ -33,13 +33,25 @@ export class ConfigResource extends ReactiveResource<UserConfig, readonly []> {
 
     toOutput(): string {
         const connectionInfo = generateConnectionInfoFromCliArgs(this.current);
+        const connections = this.session.connectionManager
+            .listConnections()
+            .map(({ name, status, isActive, source }) => ({
+                name,
+                status,
+                isActive,
+                source,
+            }));
+        const hasConfiguredConnection =
+            !!this.current.connectionString || Object.keys(this.current.connectionStrings).length > 0;
         const result = {
             telemetry: this.current.telemetry,
             logPath: this.current.logPath,
-            connectionString: connectionInfo.connectionString
+            connectionString: hasConfiguredConnection
                 ? "set; access to MongoDB tools are currently available to use"
                 : "not set; before using any MongoDB tool, you need to configure a connection string, alternatively you can setup MongoDB Atlas access, more info at 'https://github.com/mongodb-js/mongodb-mcp-server'.",
             connectOptions: connectionInfo.driverOptions,
+            connections,
+            activeConnection: this.session.currentConnectionName,
             atlas:
                 this.current.apiClientId && this.current.apiClientSecret
                     ? "set; MongoDB Atlas tools are currently available to use"

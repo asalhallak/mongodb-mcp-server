@@ -11,6 +11,7 @@ import { getDefaultRoleFromConfig } from "../../../common/atlas/roles.js";
 import { AtlasArgs } from "../../args.js";
 import { SHARED_TIER_METRIC_NAMES } from "../../../telemetry/types.js";
 import type { ConnectionMetadata, SharedTierTier, SharedTierMetricName } from "../../../telemetry/types.js";
+import { createHash } from "node:crypto";
 
 const addedIpAccessListMessage =
     "Note: Your current IP address has been added to the Atlas project's IP access list to enable secure connection.";
@@ -49,10 +50,34 @@ export class ConnectClusterTool extends AtlasToolBase {
     public argsShape = ConnectClusterArgs;
     public override outputSchema = ConnectClusterOutputSchema;
 
+    private connectionName(projectId: string, clusterName: string): string {
+        const id = createHash("sha256").update(`${projectId}\0${clusterName}`).digest("hex").slice(0, 16);
+        return `atlas-${id}`;
+    }
+
     private queryConnection(
         projectId: string,
         clusterName: string
     ): "connected" | "disconnected" | "connecting" | "connected-to-other-cluster" | "unknown" {
+        const namedConnection = this.session.connectionManager
+            .listConnections()
+            .find(
+                (connection) =>
+                    connection.connectedAtlasCluster?.projectId === projectId &&
+                    connection.connectedAtlasCluster.clusterName === clusterName
+            );
+        if (namedConnection) {
+            switch (namedConnection.status) {
+                case "connected":
+                    return "connected";
+                case "connecting":
+                case "disconnected":
+                    return "connecting";
+                case "errored":
+                    return "unknown";
+            }
+        }
+
         if (!this.session.connectedAtlasCluster) {
             if (this.session.isConnectedToMongoDB) {
                 return "connected-to-other-cluster";
@@ -166,7 +191,12 @@ export class ConnectClusterTool extends AtlasToolBase {
             try {
                 lastError = undefined;
 
-                await this.session.connectToMongoDB({ connectionString, atlas });
+                await this.session.connectToMongoDB({
+                    connectionString,
+                    atlas,
+                    connectionName: this.connectionName(atlas.projectId, atlas.clusterName),
+                    source: "atlas",
+                });
                 break;
             } catch (err: unknown) {
                 const error = err instanceof Error ? err : new Error(String(err));
@@ -182,40 +212,16 @@ export class ConnectClusterTool extends AtlasToolBase {
                 await sleep(500); // wait for 500ms before retrying
             }
 
-            if (
-                !this.session.connectedAtlasCluster ||
-                this.session.connectedAtlasCluster.projectId !== atlas.projectId ||
-                this.session.connectedAtlasCluster.clusterName !== atlas.clusterName
-            ) {
+            const connectionStillRegistered = this.session.connectionManager
+                .listConnections()
+                .some((connection) => connection.name === this.connectionName(atlas.projectId, atlas.clusterName));
+            if (!connectionStillRegistered) {
                 throw new Error("Cluster connection aborted");
             }
         }
 
         if (lastError) {
-            if (
-                this.session.connectedAtlasCluster?.projectId === atlas.projectId &&
-                this.session.connectedAtlasCluster?.clusterName === atlas.clusterName &&
-                this.session.connectedAtlasCluster?.username
-            ) {
-                void this.apiClient
-                    .deleteDatabaseUser({
-                        params: {
-                            path: {
-                                groupId: this.session.connectedAtlasCluster.projectId,
-                                username: this.session.connectedAtlasCluster.username,
-                                databaseName: "admin",
-                            },
-                        },
-                    })
-                    .catch((err: unknown) => {
-                        const error = err instanceof Error ? err : new Error(String(err));
-                        this.session.logger.debug({
-                            id: LogId.atlasConnectFailure,
-                            context: "atlas-connect-cluster",
-                            message: `error deleting database user: ${error.message}`,
-                        });
-                    });
-            }
+            await this.session.removeConnection(this.connectionName(atlas.projectId, atlas.clusterName));
             throw lastError;
         }
 
@@ -235,12 +241,21 @@ export class ConnectClusterTool extends AtlasToolBase {
         const ipAccessListUpdated = await ensureCurrentIpInAccessList(this.apiClient, projectId);
         let createdUser = false;
 
+        const existingConnection = this.session.connectionManager
+            .listConnections()
+            .find(
+                (connection) =>
+                    connection.connectedAtlasCluster?.projectId === projectId &&
+                    connection.connectedAtlasCluster.clusterName === clusterName
+            );
+        if (existingConnection) {
+            await this.session.connectionManager.activateConnection(existingConnection.name);
+        }
+
         const state = this.queryConnection(projectId, clusterName);
         switch (state) {
             case "connected-to-other-cluster":
             case "disconnected": {
-                await this.session.disconnect();
-
                 const { connectionString, atlas } = await this.prepareClusterConnection(
                     projectId,
                     clusterName,

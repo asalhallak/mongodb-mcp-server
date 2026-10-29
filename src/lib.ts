@@ -70,6 +70,8 @@ export {
     type ConnectionStateErrored,
     type ConnectionManagerFactoryFn,
     type ConnectionSettings,
+    type ConnectionSummary,
+    type ConnectionSource,
     type ConnectionManagerEvents,
     type ConnectionTag,
     type OIDCConnectionAuthType,

@@ -36,7 +36,7 @@ describe("DryModeRunner", () => {
         expect(loggerMock.log).toHaveBeenNthCalledWith(2, JSON.stringify(runnerConfig.userConfig, null, 2));
         expect(loggerMock.log).toHaveBeenNthCalledWith(3, "Enabled tools:");
         expect(loggerMock.log).toHaveBeenNthCalledWith(4, expect.stringContaining('"name": "connect"'));
-        // Because switch-connection is not enabled by default
-        expect(loggerMock.log).toHaveBeenNthCalledWith(4, expect.not.stringContaining('"name": "switch-connection"'));
+        expect(loggerMock.log).toHaveBeenNthCalledWith(4, expect.stringContaining('"name": "switch-connection"'));
+        expect(loggerMock.log).toHaveBeenNthCalledWith(4, expect.stringContaining('"name": "list-connections"'));
     });
 });

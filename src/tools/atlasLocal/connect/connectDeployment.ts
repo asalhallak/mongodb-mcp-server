@@ -4,6 +4,7 @@ import type { OperationType, ToolArgs } from "../../tool.js";
 import type { Client } from "@mongodb-js/atlas-local";
 import { CommonArgs } from "../../args.js";
 import type { ConnectionMetadata } from "../../../telemetry/types.js";
+import { createHash } from "node:crypto";
 
 export class ConnectDeploymentTool extends AtlasLocalToolBase {
     static toolName = "atlas-local-connect-deployment";
@@ -21,7 +22,12 @@ export class ConnectDeploymentTool extends AtlasLocalToolBase {
         const connectionString = await client.getConnectionString(deploymentName);
 
         // Connect to the deployment
-        await this.session.connectToMongoDB({ connectionString });
+        const connectionId = createHash("sha256").update(deploymentName).digest("hex").slice(0, 16);
+        await this.session.connectToMongoDB({
+            connectionString,
+            connectionName: `atlas-local-${connectionId}`,
+            source: "atlas-local",
+        });
 
         return {
             content: [
