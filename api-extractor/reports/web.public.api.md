@@ -1129,6 +1129,7 @@ export const UserConfigSchema: z.ZodObject<{
     connectionString: z.ZodOptional<z.ZodString>;
     connectionStrings: z.ZodDefault<z.ZodObject<{}, z.core.$catchall<z.ZodString>>>;
     defaultConnectionName: z.ZodOptional<z.ZodString>;
+    allowRuntimeConnectionStrings: z.ZodDefault<z.ZodPreprocess<z.ZodBoolean>>;
     loggers: z.ZodDefault<z.ZodPreprocess<z.ZodArray<z.ZodEnum<{
         disk: "disk";
         mcp: "mcp";

@@ -279,6 +279,7 @@ describe("configOverrides", () => {
                         .filter(([, behavior]) => typeof behavior === "function")
                         .map(([key]) => key)
                 ).toEqual([
+                    "allowRuntimeConnectionStrings",
                     "mcpClientLogLevel",
                     "readOnly",
                     "indexCheck",
@@ -305,6 +306,29 @@ describe("configOverrides", () => {
                 expect(() =>
                     applyConfigOverrides({ baseConfig: { ...baseConfig, readOnly: true } as UserConfig, request })
                 ).toThrow("Cannot apply override for readOnly: Can only set to true");
+            });
+
+            it("should allow allowRuntimeConnectionStrings override from true to false", () => {
+                const request: RequestContext = {
+                    headers: { "x-mongodb-mcp-allow-runtime-connection-strings": "false" },
+                };
+                const result = applyConfigOverrides({
+                    baseConfig: { ...baseConfig, allowRuntimeConnectionStrings: true } as UserConfig,
+                    request,
+                });
+                expect(result.allowRuntimeConnectionStrings).toBe(false);
+            });
+
+            it("should throw when trying to override allowRuntimeConnectionStrings from false to true", () => {
+                const request: RequestContext = {
+                    headers: { "x-mongodb-mcp-allow-runtime-connection-strings": "true" },
+                };
+                expect(() =>
+                    applyConfigOverrides({
+                        baseConfig: { ...baseConfig, allowRuntimeConnectionStrings: false } as UserConfig,
+                        request,
+                    })
+                ).toThrow("Cannot apply override for allowRuntimeConnectionStrings: Can only set to false");
             });
 
             it("should allow indexCheck override from false to true", () => {

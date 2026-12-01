@@ -58,6 +58,13 @@ const ServerConfigSchema = z.object({
         .optional()
         .describe("The named connection to activate when the server starts.")
         .register(configRegistry, { overrideBehavior: "not-allowed" }),
+    allowRuntimeConnectionStrings: z
+        .preprocess(parseBoolean, z.boolean())
+        .default(true)
+        .describe(
+            "When set to false, connection strings cannot be supplied through tool calls; only the configured connections (connectionString/connectionStrings) can be used. The connect tool is disabled and switch-connection only accepts a connection name."
+        )
+        .register(configRegistry, { overrideBehavior: oneWayOverride(false) }),
     loggers: z
         .preprocess(
             (val: string | string[] | undefined) => commaSeparatedToArray(val),

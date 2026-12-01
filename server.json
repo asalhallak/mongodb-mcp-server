@@ -24,6 +24,13 @@
           "isSecret": false
         },
         {
+          "name": "MDB_MCP_ALLOW_RUNTIME_CONNECTION_STRINGS",
+          "description": "When set to false, connection strings cannot be supplied through tool calls; only the configured connections (connectionString/connectionStrings) can be used. The connect tool is disabled and switch-connection only accepts a connection name.",
+          "isRequired": false,
+          "format": "boolean",
+          "isSecret": false
+        },
+        {
           "name": "MDB_MCP_API_CLIENT_ID",
           "description": "Atlas API client ID for authentication. Required for running Atlas tools.",
           "isRequired": false,
@@ -302,6 +309,13 @@
           "type": "named",
           "name": "--allowRequestOverrides",
           "description": "When set to true, allows configuration values to be overridden via request headers and query parameters.",
+          "isRequired": false,
+          "format": "boolean"
+        },
+        {
+          "type": "named",
+          "name": "--allowRuntimeConnectionStrings",
+          "description": "When set to false, connection strings cannot be supplied through tool calls; only the configured connections (connectionString/connectionStrings) can be used. The connect tool is disabled and switch-connection only accepts a connection name.",
           "isRequired": false,
           "format": "boolean"
         },
@@ -573,6 +587,13 @@
           "isSecret": false
         },
         {
+          "name": "MDB_MCP_ALLOW_RUNTIME_CONNECTION_STRINGS",
+          "description": "When set to false, connection strings cannot be supplied through tool calls; only the configured connections (connectionString/connectionStrings) can be used. The connect tool is disabled and switch-connection only accepts a connection name.",
+          "isRequired": false,
+          "format": "boolean",
+          "isSecret": false
+        },
+        {
           "name": "MDB_MCP_API_CLIENT_ID",
           "description": "Atlas API client ID for authentication. Required for running Atlas tools.",
           "isRequired": false,
@@ -851,6 +872,13 @@
           "type": "named",
           "name": "--allowRequestOverrides",
           "description": "When set to true, allows configuration values to be overridden via request headers and query parameters.",
+          "isRequired": false,
+          "format": "boolean"
+        },
+        {
+          "type": "named",
+          "name": "--allowRuntimeConnectionStrings",
+          "description": "When set to false, connection strings cannot be supplied through tool calls; only the configured connections (connectionString/connectionStrings) can be used. The connect tool is disabled and switch-connection only accepts a connection name.",
           "isRequired": false,
           "format": "boolean"
         },

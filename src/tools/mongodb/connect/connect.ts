@@ -4,6 +4,7 @@ import { MongoDBToolBase } from "../mongodbTool.js";
 import type { ToolArgs, OperationType } from "../../tool.js";
 import type { Server } from "../../../server.js";
 import { CONNECTION_NAME_PATTERN } from "../../../common/config/userConfig.js";
+import { LogId } from "../../../common/logging/index.js";
 export class ConnectTool extends MongoDBToolBase {
     static toolName = "connect";
     public override description =
@@ -24,6 +25,20 @@ export class ConnectTool extends MongoDBToolBase {
 
     public override register(server: Server): boolean {
         return super.register(server);
+    }
+
+    protected override verifyAllowed(): boolean {
+        if (!this.config.allowRuntimeConnectionStrings) {
+            this.session.logger.debug({
+                id: LogId.toolDisabled,
+                context: "tool",
+                message: `Prevented registration of ${this.name} because runtime connection strings are disabled in the config`,
+                noRedaction: true,
+            });
+            return false;
+        }
+
+        return super.verifyAllowed();
     }
 
     protected override async execute({

@@ -39,6 +39,7 @@ enableFipsIfRequested();
 import crypto from "crypto";
 import { ConsoleLogger, LogId } from "./common/logging/index.js";
 import { parseUserConfig } from "./common/config/parseUserConfig.js";
+import { loadServerEnvFile } from "./common/config/envFile.js";
 import { type UserConfig } from "./common/config/userConfig.js";
 import { packageInfo } from "./common/packageInfo.js";
 import { StdioRunner } from "./transports/stdio.js";
@@ -50,6 +51,14 @@ import { runSetup } from "./setup/setupMcpServer.js";
 
 async function main(): Promise<void> {
     systemCA().catch(() => undefined); // load system CA asynchronously as in mongosh
+
+    // Load server-side config (e.g. connection strings) from .env before parsing the
+    // user config. Variables already provided by the MCP client take precedence.
+    const { error: envFileError } = loadServerEnvFile();
+    if (envFileError) {
+        console.error(envFileError);
+        process.exit(1);
+    }
 
     const args = process.argv.slice(2);
     const isSetupRequested = args[0] === "setup";

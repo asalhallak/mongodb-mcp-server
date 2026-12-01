@@ -49,6 +49,7 @@
         "MDB_MCP_CONNECTION_STRING": "${user_config.connection_string}",
         "MDB_MCP_CONNECTION_STRINGS": "${user_config.connection_strings}",
         "MDB_MCP_DEFAULT_CONNECTION_NAME": "${user_config.default_connection_name}",
+        "MDB_MCP_ALLOW_RUNTIME_CONNECTION_STRINGS": "${user_config.allow_runtime_connection_strings}",
         "MDB_MCP_API_CLIENT_ID": "${user_config.atlas_client_id}",
         "MDB_MCP_API_CLIENT_SECRET": "${user_config.atlas_client_secret}",
         "MDB_MCP_VOYAGE_API_KEY": "${user_config.voyage_api_key}",
@@ -80,6 +81,12 @@
       "description": "Required when named connections are configured without a legacy connection string.",
       "required": false,
       "default": ""
+    },
+    "allow_runtime_connection_strings": {
+      "type": "boolean",
+      "title": "Allow runtime connection strings",
+      "description": "When disabled, only the configured connections can be used and the model cannot supply connection strings.",
+      "default": true
     },
     "atlas_client_id": {
       "type": "string",

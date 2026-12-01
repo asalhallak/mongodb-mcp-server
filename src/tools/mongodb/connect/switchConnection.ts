@@ -28,6 +28,13 @@ export class SwitchConnectionTool extends MongoDBToolBase {
     static operationType: OperationType = "connect";
 
     public override register(server: Server): boolean {
+        if (!this.config.allowRuntimeConnectionStrings) {
+            // Only configured connections may be used, so don't offer the
+            // connectionString argument to the model at all.
+            this.description =
+                "Switch the active MongoDB connection to one of the configured connections by name. Use list-connections to see available names.";
+            this.argsShape = { connectionName: this.argsShape.connectionName } as typeof this.argsShape;
+        }
         return super.register(server);
     }
 
@@ -35,6 +42,12 @@ export class SwitchConnectionTool extends MongoDBToolBase {
         connectionString,
         connectionName,
     }: ToolArgs<typeof this.argsShape>): Promise<CallToolResult> {
+        if (connectionString !== undefined && !this.config.allowRuntimeConnectionStrings) {
+            throw new Error(
+                "Connection strings cannot be supplied at runtime. Use connectionName with one of the configured connections."
+            );
+        }
+
         if (connectionString && connectionName) {
             throw new Error("Provide either connectionName or connectionString, not both.");
         }
