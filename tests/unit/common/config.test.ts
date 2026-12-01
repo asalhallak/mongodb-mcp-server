@@ -58,6 +58,7 @@ const expectedDefaults = {
     httpResponseType: "sse",
     monitoringServerFeatures: ["health-check"],
     connectionStrings: {},
+    allowRuntimeConnectionStrings: true,
 };
 
 const CONFIG_FIXTURES = {
@@ -123,6 +124,13 @@ describe("config", () => {
                     staging: "mongodb://staging.example",
                 });
                 expect(parsed?.defaultConnectionName).toBe("production");
+            });
+
+            it("parses allowRuntimeConnectionStrings from the environment", () => {
+                setVariable("MDB_MCP_ALLOW_RUNTIME_CONNECTION_STRINGS", "false");
+                const { parsed, error } = parseUserConfig({ args: [] });
+                expect(error).toBeUndefined();
+                expect(parsed?.allowRuntimeConnectionStrings).toBe(false);
             });
 
             it("requires a default for named-only configuration", () => {

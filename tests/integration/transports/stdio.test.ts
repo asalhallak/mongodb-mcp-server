@@ -12,6 +12,7 @@ describeWithMongoDB("StdioRunner", (integration) => {
                 command: "node",
                 args: ["dist/index.js", "--disabledTools", "atlas-local"],
                 env: {
+                    MDB_MCP_ENV_FILE: "none",
                     MDB_MCP_TRANSPORT: "stdio",
                     MDB_MCP_CONNECTION_STRING: integration.connectionString(),
                 },

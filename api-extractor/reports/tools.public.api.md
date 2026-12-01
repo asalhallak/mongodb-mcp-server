@@ -282,6 +282,8 @@ export class ConnectTool extends MongoDBToolBase {
     register(server: Server): boolean;
     // (undocumented)
     static toolName: string;
+    // (undocumented)
+    protected verifyAllowed(): boolean;
 }
 
 // @public (undocumented)

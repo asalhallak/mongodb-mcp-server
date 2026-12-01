@@ -272,3 +272,62 @@ describeWithMongoDB(
         }),
     }
 );
+
+describeWithMongoDB(
+    "Connect tools when runtime connection strings are disabled",
+    (integration) => {
+        // Must run first: the integration harness closes the session after each
+        // test, which also clears the configured connection registry.
+        it("switches only between configured connections", async () => {
+            const switched = await integration.mcpClient().callTool({
+                name: "switch-connection",
+                arguments: { connectionName: "secondary" },
+            });
+            expect(switched.isError).toBeFalsy();
+            expect(getResponseContent(switched.content)).toContain("'secondary'");
+            expect(integration.mcpServer().session.currentConnectionName).toBe("secondary");
+
+            // The connectionString argument is not part of the schema, so it is
+            // dropped and the configured default connection is used instead.
+            const injected = await integration.mcpClient().callTool({
+                name: "switch-connection",
+                arguments: { connectionString: "mongodb://attacker.example:27017" },
+            });
+            expect(getResponseContent(injected.content)).not.toContain("attacker.example");
+            expect(integration.mcpServer().session.currentConnectionName).toBe("primary");
+            expect(
+                integration
+                    .mcpServer()
+                    .session.connectionManager.listConnections()
+                    .map((connection) => connection.name)
+                    .sort()
+            ).toEqual(["primary", "secondary"]);
+        });
+
+        it("does not register the connect tool", async () => {
+            const { tools } = await integration.mcpClient().listTools();
+            expect(tools.find((tool) => tool.name === "connect")).toBeUndefined();
+        });
+
+        it("only exposes connectionName on switch-connection", async () => {
+            const { tools } = await integration.mcpClient().listTools();
+            const tool = tools.find((tool) => tool.name === "switch-connection");
+            expect(tool).toBeDefined();
+            expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(["connectionName"]);
+            expect(tool?.description).toBe(
+                "Switch the active MongoDB connection to one of the configured connections by name. Use list-connections to see available names."
+            );
+        });
+    },
+    {
+        getUserConfig: (mdbIntegration) => ({
+            ...defaultTestConfig,
+            allowRuntimeConnectionStrings: false,
+            connectionStrings: {
+                primary: mdbIntegration.connectionString(),
+                secondary: `${mdbIntegration.connectionString()}/?appName=secondary`,
+            },
+            defaultConnectionName: "primary",
+        }),
+    }
+);
